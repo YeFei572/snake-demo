@@ -80,8 +80,9 @@ export default function Home() {
   const [renderSnake, setRenderSnake] = useState<RenderSegment[]>(INITIAL_SNAKE);
   const canTurnRef = useRef(true);
   const cellSize = 100 / GRID_SIZE;
-  const spriteTextureUrl =
-    "https://opengameart.org/sites/default/files/preview_1166.png";
+  const snakeHeadSpriteUrl = "/snake-sprites/png/snake_green_head_64.png";
+  const snakeBodySpriteUrl = "/snake-sprites/png/snake_green_blob_64.png";
+  const foodSpriteUrl = "/snake-sprites/png/apple_green_64.png";
 
   const resetGame = useCallback(() => {
     setSnake(INITIAL_SNAKE);
@@ -318,14 +319,6 @@ export default function Home() {
                 className="absolute inset-0 pointer-events-none"
                 aria-hidden="true"
               >
-                <div
-                  className="absolute inset-0 opacity-15 mix-blend-screen"
-                  style={{
-                    backgroundImage: `url(${spriteTextureUrl})`,
-                    backgroundSize: "220%",
-                    backgroundPosition: "center",
-                  }}
-                />
                 <div className="absolute inset-0">
                   {foods.map((foodItem) => (
                     <div
@@ -336,9 +329,10 @@ export default function Home() {
                         top: `${(foodItem.y / GRID_SIZE) * 100}%`,
                         width: `${cellSize}%`,
                         height: `${cellSize}%`,
-                        backgroundImage: `url(${spriteTextureUrl})`,
-                        backgroundSize: "180%",
+                        backgroundImage: `url(${foodSpriteUrl})`,
+                        backgroundSize: "contain",
                         backgroundPosition: "center",
+                        backgroundRepeat: "no-repeat",
                       }}
                     />
                   ))}
@@ -359,9 +353,12 @@ export default function Home() {
                           top: `${(segment.y / GRID_SIZE) * 100}%`,
                           width: `${cellSize}%`,
                           height: `${cellSize}%`,
-                          backgroundImage: `url(${spriteTextureUrl})`,
-                          backgroundSize: isHead ? "200%" : "160%",
+                          backgroundImage: `url(${
+                            isHead ? snakeHeadSpriteUrl : snakeBodySpriteUrl
+                          })`,
+                          backgroundSize: "cover",
                           backgroundPosition: "center",
+                          backgroundRepeat: "no-repeat",
                         }}
                       />
                     );
