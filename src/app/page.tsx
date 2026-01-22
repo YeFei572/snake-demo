@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const GRID_SIZE = 20;
-const TICK_MS = 140;
+const MIN_SPEED = 80;
+const MAX_SPEED = 260;
+const DEFAULT_SPEED_LEVEL = 5;
 const INITIAL_SNAKE = [
   { x: 10, y: 10 },
   { x: 9, y: 10 },
@@ -34,13 +36,44 @@ const randomFood = (occupied: Set<string>): Position => {
   return available[Math.floor(Math.random() * available.length)];
 };
 
+const randomFoodCount = () => Math.floor(Math.random() * 3) + 1;
+
+const randomFoodSet = (occupied: Set<string>, count: number): Position[] => {
+  const foods: Position[] = [];
+  const updated = new Set(occupied);
+
+  for (let i = 0; i < count; i += 1) {
+    const next = randomFood(updated);
+    updated.add(positionKey(next));
+    foods.push(next);
+  }
+
+  return foods;
+};
+
+const refillFoods = (occupied: Set<string>, existing: Position[]) => {
+  const targetCount = Math.max(existing.length, randomFoodCount());
+  const updated = new Set(occupied);
+  const foods = [...existing];
+  foods.forEach((food) => updated.add(positionKey(food)));
+
+  while (foods.length < targetCount) {
+    const next = randomFood(updated);
+    updated.add(positionKey(next));
+    foods.push(next);
+  }
+
+  return foods;
+};
+
 export default function Home() {
   const [snake, setSnake] = useState<Position[]>(INITIAL_SNAKE);
-  const [food, setFood] = useState<Position>(() =>
-    randomFood(new Set(INITIAL_SNAKE.map(positionKey)))
+  const [foods, setFoods] = useState<Position[]>(() =>
+    randomFoodSet(new Set(INITIAL_SNAKE.map(positionKey)), randomFoodCount())
   );
   const [score, setScore] = useState(0);
   const [status, setStatus] = useState<GameStatus>("running");
+  const [speedLevel, setSpeedLevel] = useState(DEFAULT_SPEED_LEVEL);
   const directionRef = useRef(INITIAL_DIRECTION);
   const canTurnRef = useRef(true);
 
@@ -52,8 +85,9 @@ export default function Home() {
   const resetGame = useCallback(() => {
     setSnake(INITIAL_SNAKE);
     const occupied = new Set(INITIAL_SNAKE.map(positionKey));
-    setFood(randomFood(occupied));
+    setFoods(randomFoodSet(occupied, randomFoodCount()));
     setScore(0);
+    setSpeedLevel(DEFAULT_SPEED_LEVEL);
     directionRef.current = INITIAL_DIRECTION;
     canTurnRef.current = true;
     setStatus("running");
@@ -119,6 +153,11 @@ export default function Home() {
     return () => window.removeEventListener("keydown", handleKey);
   }, [resetGame, setDirection]);
 
+  const tickMs = useMemo(() => {
+    const ratio = (speedLevel - 1) / 9;
+    return Math.round(MAX_SPEED - ratio * (MAX_SPEED - MIN_SPEED));
+  }, [speedLevel]);
+
   useEffect(() => {
     if (status !== "running") {
       return;
@@ -148,10 +187,14 @@ export default function Home() {
         }
 
         let nextSnake = [next, ...prevSnake];
-        if (next.x === food.x && next.y === food.y) {
+        const foodIndex = foods.findIndex(
+          (foodItem) => foodItem.x === next.x && foodItem.y === next.y
+        );
+        if (foodIndex >= 0) {
           setScore((prev) => prev + 1);
           const occupied = new Set(nextSnake.map(positionKey));
-          setFood(randomFood(occupied));
+          const remainingFoods = foods.filter((_, index) => index !== foodIndex);
+          setFoods(refillFoods(occupied, remainingFoods));
         } else {
           nextSnake = nextSnake.slice(0, -1);
         }
@@ -159,10 +202,10 @@ export default function Home() {
         canTurnRef.current = true;
         return nextSnake;
       });
-    }, TICK_MS);
+    }, tickMs);
 
     return () => window.clearInterval(interval);
-  }, [food, status]);
+  }, [foods, status, tickMs]);
 
   const cells = useMemo(() => {
     const head = snake[0];
@@ -171,7 +214,7 @@ export default function Home() {
       const y = Math.floor(index / GRID_SIZE);
       const isHead = head.x === x && head.y === y;
       const isBody = occupiedSet.has(`${x}:${y}`);
-      const isFood = food.x === x && food.y === y;
+      const isFood = foods.some((foodItem) => foodItem.x === x && foodItem.y === y);
 
       if (isHead) {
         return "head";
@@ -187,7 +230,7 @@ export default function Home() {
 
       return "empty";
     });
-  }, [food, occupiedSet, snake]);
+  }, [foods, occupiedSet, snake]);
 
   return (
     <div className="min-h-screen bg-[#0b0f0f] text-white">
@@ -212,7 +255,9 @@ export default function Home() {
                 <span className="text-[11px] uppercase tracking-[0.2em] text-emerald-300/60">
                   Speed
                 </span>
-                <span className="text-lg font-semibold text-emerald-100">Neo</span>
+                <span className="text-lg font-semibold text-emerald-100">
+                  Level {speedLevel}
+                </span>
               </div>
             </div>
           </div>
@@ -341,6 +386,37 @@ export default function Home() {
               <div className="mt-6 flex flex-wrap gap-3 text-xs text-emerald-200/70">
                 <span className="border border-emerald-400/30 px-3 py-2">Space = Pause</span>
                 <span className="border border-emerald-400/30 px-3 py-2">R = Restart</span>
+              </div>
+            </section>
+
+            <section className="border border-emerald-400/30 bg-[#0f1c17] px-6 py-6">
+              <div className="flex items-center justify-between text-sm uppercase tracking-[0.3em] text-emerald-200/80">
+                <h2>Speed Control</h2>
+                <span className="text-xs tracking-[0.2em] text-emerald-300">
+                  {speedLevel}
+                </span>
+              </div>
+              <p className="mt-3 text-xs text-emerald-200/60">
+                Tune the tempo without interrupting the run.
+              </p>
+              <div className="mt-5 space-y-3">
+                <label className="flex items-center justify-between text-xs uppercase tracking-[0.25em] text-emerald-200/70">
+                  <span>Tempo</span>
+                  <span className="text-emerald-300">Level {speedLevel}</span>
+                </label>
+                <input
+                  type="range"
+                  min={1}
+                  max={10}
+                  step={1}
+                  value={speedLevel}
+                  onChange={(event) => setSpeedLevel(Number(event.target.value))}
+                  className="h-2 w-full cursor-pointer appearance-none rounded-full bg-emerald-200/10 accent-emerald-300"
+                />
+                <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.25em] text-emerald-200/60">
+                  <span>Glide</span>
+                  <span>Hyper</span>
+                </div>
               </div>
             </section>
 
