@@ -14,6 +14,7 @@ const INITIAL_SNAKE = [
 const INITIAL_DIRECTION = { x: 1, y: 0 };
 
 type Position = { x: number; y: number };
+type RenderSegment = { x: number; y: number };
 type GameStatus = "idle" | "running" | "paused" | "gameover";
 
 const positionKey = (pos: Position) => `${pos.x}:${pos.y}`;
@@ -75,12 +76,12 @@ export default function Home() {
   const [status, setStatus] = useState<GameStatus>("running");
   const [speedLevel, setSpeedLevel] = useState(DEFAULT_SPEED_LEVEL);
   const directionRef = useRef(INITIAL_DIRECTION);
+  const previousSnakeRef = useRef<Position[]>(INITIAL_SNAKE);
+  const [renderSnake, setRenderSnake] = useState<RenderSegment[]>(INITIAL_SNAKE);
   const canTurnRef = useRef(true);
-
-  const occupiedSet = useMemo(
-    () => new Set(snake.map(positionKey)),
-    [snake]
-  );
+  const cellSize = 100 / GRID_SIZE;
+  const spriteTextureUrl =
+    "https://opengameart.org/sites/default/files/preview_1166.png";
 
   const resetGame = useCallback(() => {
     setSnake(INITIAL_SNAKE);
@@ -89,6 +90,8 @@ export default function Home() {
     setScore(0);
     setSpeedLevel(DEFAULT_SPEED_LEVEL);
     directionRef.current = INITIAL_DIRECTION;
+    previousSnakeRef.current = INITIAL_SNAKE;
+    setRenderSnake(INITIAL_SNAKE);
     canTurnRef.current = true;
     setStatus("running");
   }, []);
@@ -165,6 +168,7 @@ export default function Home() {
 
     const interval = window.setInterval(() => {
       setSnake((prevSnake) => {
+        previousSnakeRef.current = prevSnake;
         const head = prevSnake[0];
         const direction = directionRef.current;
         const next = { x: head.x + direction.x, y: head.y + direction.y };
@@ -207,30 +211,46 @@ export default function Home() {
     return () => window.clearInterval(interval);
   }, [foods, status, tickMs]);
 
-  const cells = useMemo(() => {
-    const head = snake[0];
-    return Array.from({ length: GRID_SIZE * GRID_SIZE }, (_, index) => {
-      const x = index % GRID_SIZE;
-      const y = Math.floor(index / GRID_SIZE);
-      const isHead = head.x === x && head.y === y;
-      const isBody = occupiedSet.has(`${x}:${y}`);
-      const isFood = foods.some((foodItem) => foodItem.x === x && foodItem.y === y);
+  useEffect(() => {
+    let rafId = 0;
+    let lastTime = performance.now();
 
-      if (isHead) {
-        return "head";
+    const animate = (time: number) => {
+      const delta = Math.min(time - lastTime, tickMs);
+      const alpha = tickMs === 0 ? 1 : delta / tickMs;
+      lastTime = time;
+
+      const currentSnake = snake;
+      if (status === "paused" || status === "gameover") {
+        setRenderSnake(currentSnake);
+        rafId = window.requestAnimationFrame(animate);
+        return;
+      }
+      const previousSnake = previousSnakeRef.current;
+      const length = currentSnake.length;
+      const interpolated: RenderSegment[] = [];
+
+      for (let i = 0; i < length; i += 1) {
+        const current = currentSnake[i];
+        const previous = previousSnake[i] ?? current;
+        interpolated.push({
+          x: previous.x + (current.x - previous.x) * alpha,
+          y: previous.y + (current.y - previous.y) * alpha,
+        });
       }
 
-      if (isFood) {
-        return "food";
-      }
+      setRenderSnake(interpolated);
+      rafId = window.requestAnimationFrame(animate);
+    };
 
-      if (isBody) {
-        return "body";
-      }
+    rafId = window.requestAnimationFrame(animate);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [snake, status, tickMs]);
 
-      return "empty";
-    });
-  }, [foods, occupiedSet, snake]);
+  const cells = useMemo(
+    () => Array.from({ length: GRID_SIZE * GRID_SIZE }, () => "empty"),
+    []
+  );
 
   return (
     <div className="min-h-screen bg-[#0b0f0f] text-white">
@@ -289,16 +309,64 @@ export default function Home() {
                   <div
                     key={index}
                     className={
-                      cell === "head"
-                        ? "bg-emerald-200 shadow-[0_0_10px_rgba(110,231,183,0.7)]"
-                        : cell === "body"
-                        ? "bg-emerald-400/80"
-                        : cell === "food"
-                        ? "bg-lime-300 shadow-[0_0_12px_rgba(190,242,100,0.7)]"
-                        : "bg-[#0b1913]"
+                      cell === "empty" ? "bg-[#0b1913]" : "bg-[#0b1913]"
                     }
                   />
                 ))}
+              </div>
+              <div
+                className="absolute inset-0 pointer-events-none"
+                aria-hidden="true"
+              >
+                <div
+                  className="absolute inset-0 opacity-15 mix-blend-screen"
+                  style={{
+                    backgroundImage: `url(${spriteTextureUrl})`,
+                    backgroundSize: "220%",
+                    backgroundPosition: "center",
+                  }}
+                />
+                <div className="absolute inset-0">
+                  {foods.map((foodItem) => (
+                    <div
+                      key={positionKey(foodItem)}
+                      className="absolute rounded-full bg-gradient-to-br from-lime-200 via-lime-300 to-emerald-200 shadow-[0_0_18px_rgba(190,242,100,0.75)] ring-2 ring-lime-200/60 animate-pulse"
+                      style={{
+                        left: `${(foodItem.x / GRID_SIZE) * 100}%`,
+                        top: `${(foodItem.y / GRID_SIZE) * 100}%`,
+                        width: `${cellSize}%`,
+                        height: `${cellSize}%`,
+                        backgroundImage: `url(${spriteTextureUrl})`,
+                        backgroundSize: "180%",
+                        backgroundPosition: "center",
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="absolute inset-0">
+                  {renderSnake.map((segment, index) => {
+                    const isHead = index === 0;
+                    return (
+                      <div
+                        key={`segment-${index}`}
+                        className={
+                          isHead
+                            ? "absolute rounded-[0.6rem] bg-gradient-to-br from-emerald-100 via-emerald-300 to-emerald-500 shadow-[0_0_22px_rgba(110,231,183,0.75)] ring-2 ring-emerald-200/60"
+                            : "absolute rounded-[0.5rem] bg-gradient-to-br from-emerald-300/90 via-emerald-400/80 to-emerald-600/70 shadow-[0_0_14px_rgba(16,185,129,0.55)]"
+                        }
+                        style={{
+                          left: `${(segment.x / GRID_SIZE) * 100}%`,
+                          top: `${(segment.y / GRID_SIZE) * 100}%`,
+                          width: `${cellSize}%`,
+                          height: `${cellSize}%`,
+                          backgroundImage: `url(${spriteTextureUrl})`,
+                          backgroundSize: isHead ? "200%" : "160%",
+                          backgroundPosition: "center",
+                        }}
+                      />
+                    );
+                  })}
+                </div>
               </div>
               {status === "gameover" && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-center">
