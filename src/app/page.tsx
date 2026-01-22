@@ -1,64 +1,370 @@
-import Image from "next/image";
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+const GRID_SIZE = 20;
+const TICK_MS = 140;
+const INITIAL_SNAKE = [
+  { x: 10, y: 10 },
+  { x: 9, y: 10 },
+  { x: 8, y: 10 },
+];
+const INITIAL_DIRECTION = { x: 1, y: 0 };
+
+type Position = { x: number; y: number };
+type GameStatus = "idle" | "running" | "paused" | "gameover";
+
+const positionKey = (pos: Position) => `${pos.x}:${pos.y}`;
+
+const randomFood = (occupied: Set<string>): Position => {
+  const available: Position[] = [];
+  for (let y = 0; y < GRID_SIZE; y += 1) {
+    for (let x = 0; x < GRID_SIZE; x += 1) {
+      const key = `${x}:${y}`;
+      if (!occupied.has(key)) {
+        available.push({ x, y });
+      }
+    }
+  }
+
+  if (available.length === 0) {
+    return { x: 0, y: 0 };
+  }
+
+  return available[Math.floor(Math.random() * available.length)];
+};
 
 export default function Home() {
+  const [snake, setSnake] = useState<Position[]>(INITIAL_SNAKE);
+  const [food, setFood] = useState<Position>(() =>
+    randomFood(new Set(INITIAL_SNAKE.map(positionKey)))
+  );
+  const [score, setScore] = useState(0);
+  const [status, setStatus] = useState<GameStatus>("running");
+  const directionRef = useRef(INITIAL_DIRECTION);
+  const canTurnRef = useRef(true);
+
+  const occupiedSet = useMemo(
+    () => new Set(snake.map(positionKey)),
+    [snake]
+  );
+
+  const resetGame = useCallback(() => {
+    setSnake(INITIAL_SNAKE);
+    const occupied = new Set(INITIAL_SNAKE.map(positionKey));
+    setFood(randomFood(occupied));
+    setScore(0);
+    directionRef.current = INITIAL_DIRECTION;
+    canTurnRef.current = true;
+    setStatus("running");
+  }, []);
+
+  const setDirection = useCallback((next: Position) => {
+    if (!canTurnRef.current) {
+      return;
+    }
+
+    const current = directionRef.current;
+    const isHorizontal = current.x !== 0;
+    const isVertical = current.y !== 0;
+
+    if (isHorizontal && next.x !== 0) {
+      return;
+    }
+
+    if (isVertical && next.y !== 0) {
+      return;
+    }
+
+    directionRef.current = next;
+    canTurnRef.current = false;
+  }, []);
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      switch (event.key) {
+        case "ArrowUp":
+        case "w":
+        case "W":
+          setDirection({ x: 0, y: -1 });
+          break;
+        case "ArrowDown":
+        case "s":
+        case "S":
+          setDirection({ x: 0, y: 1 });
+          break;
+        case "ArrowLeft":
+        case "a":
+        case "A":
+          setDirection({ x: -1, y: 0 });
+          break;
+        case "ArrowRight":
+        case "d":
+        case "D":
+          setDirection({ x: 1, y: 0 });
+          break;
+        case " ":
+          setStatus((prev) => (prev === "running" ? "paused" : "running"));
+          break;
+        case "r":
+        case "R":
+          resetGame();
+          break;
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [resetGame, setDirection]);
+
+  useEffect(() => {
+    if (status !== "running") {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      setSnake((prevSnake) => {
+        const head = prevSnake[0];
+        const direction = directionRef.current;
+        const next = { x: head.x + direction.x, y: head.y + direction.y };
+
+        if (
+          next.x < 0 ||
+          next.x >= GRID_SIZE ||
+          next.y < 0 ||
+          next.y >= GRID_SIZE
+        ) {
+          setStatus("gameover");
+          return prevSnake;
+        }
+
+        const nextKey = positionKey(next);
+        const body = prevSnake.slice(0, -1);
+        if (body.some((segment) => positionKey(segment) === nextKey)) {
+          setStatus("gameover");
+          return prevSnake;
+        }
+
+        let nextSnake = [next, ...prevSnake];
+        if (next.x === food.x && next.y === food.y) {
+          setScore((prev) => prev + 1);
+          const occupied = new Set(nextSnake.map(positionKey));
+          setFood(randomFood(occupied));
+        } else {
+          nextSnake = nextSnake.slice(0, -1);
+        }
+
+        canTurnRef.current = true;
+        return nextSnake;
+      });
+    }, TICK_MS);
+
+    return () => window.clearInterval(interval);
+  }, [food, status]);
+
+  const cells = useMemo(() => {
+    const head = snake[0];
+    return Array.from({ length: GRID_SIZE * GRID_SIZE }, (_, index) => {
+      const x = index % GRID_SIZE;
+      const y = Math.floor(index / GRID_SIZE);
+      const isHead = head.x === x && head.y === y;
+      const isBody = occupiedSet.has(`${x}:${y}`);
+      const isFood = food.x === x && food.y === y;
+
+      if (isHead) {
+        return "head";
+      }
+
+      if (isFood) {
+        return "food";
+      }
+
+      if (isBody) {
+        return "body";
+      }
+
+      return "empty";
+    });
+  }, [food, occupiedSet, snake]);
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <div className="min-h-screen bg-[#0b0f0f] text-white">
+      <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col justify-center px-6 py-16 sm:px-10">
+        <header className="flex flex-col gap-4 border border-emerald-400/30 bg-[#0f1c17] px-6 py-5 sm:px-8">
+          <p className="text-xs uppercase tracking-[0.4em] text-emerald-300/80">
+            Arcade Mode
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <h1 className="text-3xl font-semibold tracking-tight text-emerald-200 sm:text-4xl">
+              Snake Protocol
+            </h1>
+            <div className="flex items-center gap-6 text-sm text-emerald-200/70">
+              <div className="flex flex-col text-right">
+                <span className="text-[11px] uppercase tracking-[0.2em] text-emerald-300/60">
+                  High Score
+                </span>
+                <span className="text-lg font-semibold text-emerald-100">12,840</span>
+              </div>
+              <div className="h-10 w-px bg-emerald-400/30" />
+              <div className="flex flex-col text-right">
+                <span className="text-[11px] uppercase tracking-[0.2em] text-emerald-300/60">
+                  Speed
+                </span>
+                <span className="text-lg font-semibold text-emerald-100">Neo</span>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <section className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+          <div className="flex flex-col gap-6">
+            <div className="flex items-center justify-between border border-emerald-400/30 bg-[#0f1c17] px-5 py-4 text-sm uppercase tracking-[0.2em] text-emerald-200/80">
+              <span>Run Status</span>
+              <span className="text-emerald-300">
+                {status === "running"
+                  ? "Running"
+                  : status === "paused"
+                  ? "Paused"
+                  : status === "gameover"
+                  ? "Game Over"
+                  : "Ready"}
+              </span>
+            </div>
+
+            <div className="relative aspect-square w-full overflow-hidden border border-emerald-400/50 bg-[#07110d] shadow-[0_0_50px_rgba(16,185,129,0.2)]">
+              <div
+                className="absolute inset-0 grid gap-px bg-emerald-500/5"
+                style={{
+                  gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
+                }}
+              >
+                {cells.map((cell, index) => (
+                  <div
+                    key={index}
+                    className={
+                      cell === "head"
+                        ? "bg-emerald-200 shadow-[0_0_10px_rgba(110,231,183,0.7)]"
+                        : cell === "body"
+                        ? "bg-emerald-400/80"
+                        : cell === "food"
+                        ? "bg-lime-300 shadow-[0_0_12px_rgba(190,242,100,0.7)]"
+                        : "bg-[#0b1913]"
+                    }
+                  />
+                ))}
+              </div>
+              {status === "gameover" && (
+                <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-center">
+                  <div className="space-y-3 border border-emerald-400/40 bg-[#0f1c17] px-8 py-6">
+                    <p className="text-sm uppercase tracking-[0.35em] text-emerald-200/80">
+                      Game Over
+                    </p>
+                    <p className="text-2xl font-semibold text-emerald-100">
+                      Score {score}
+                    </p>
+                    <button
+                      className="border border-emerald-400/40 bg-[#091814] px-4 py-2 text-xs uppercase tracking-[0.25em] text-emerald-100"
+                      onClick={resetGame}
+                    >
+                      Restart
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <article className="border border-emerald-400/30 bg-[#0f1c17] px-4 py-4">
+                <p className="text-[11px] uppercase tracking-[0.2em] text-emerald-300/70">
+                  Score
+                </p>
+                <p className="mt-2 text-2xl font-semibold text-emerald-100">
+                  {score}
+                </p>
+                <p className="mt-1 text-xs text-emerald-200/60">Current run</p>
+              </article>
+              <article className="border border-emerald-400/30 bg-[#0f1c17] px-4 py-4">
+                <p className="text-[11px] uppercase tracking-[0.2em] text-emerald-300/70">
+                  Length
+                </p>
+                <p className="mt-2 text-2xl font-semibold text-emerald-100">
+                  {snake.length}
+                </p>
+                <p className="mt-1 text-xs text-emerald-200/60">Segments</p>
+              </article>
+              <article className="border border-emerald-400/30 bg-[#0f1c17] px-4 py-4">
+                <p className="text-[11px] uppercase tracking-[0.2em] text-emerald-300/70">
+                  Fuel</p>
+                <div className="mt-3 h-2 w-full bg-emerald-200/10">
+                  <div className="h-full w-3/4 bg-emerald-300" />
+                </div>
+                <p className="mt-2 text-xs text-emerald-200/60">Boost ready</p>
+              </article>
+            </div>
+          </div>
+
+          <aside className="flex flex-col gap-6">
+            <section className="border border-emerald-400/30 bg-[#0f1c17] px-6 py-6">
+              <h2 className="text-sm uppercase tracking-[0.3em] text-emerald-200/80">
+                Controls
+              </h2>
+              <div className="mt-5 grid grid-cols-3 gap-3 text-center text-xs uppercase tracking-[0.25em] text-emerald-100">
+                <div />
+                <button
+                  className="border border-emerald-400/40 bg-[#091814] py-3"
+                  onClick={() => setDirection({ x: 0, y: -1 })}
+                >
+                  Up
+                </button>
+                <div />
+                <button
+                  className="border border-emerald-400/40 bg-[#091814] py-3"
+                  onClick={() => setDirection({ x: -1, y: 0 })}
+                >
+                  Left
+                </button>
+                <button
+                  className="border border-emerald-400/40 bg-[#091814] py-3"
+                  onClick={() => setDirection({ x: 0, y: 1 })}
+                >
+                  Down
+                </button>
+                <button
+                  className="border border-emerald-400/40 bg-[#091814] py-3"
+                  onClick={() => setDirection({ x: 1, y: 0 })}
+                >
+                  Right
+                </button>
+              </div>
+              <div className="mt-6 flex flex-wrap gap-3 text-xs text-emerald-200/70">
+                <span className="border border-emerald-400/30 px-3 py-2">Space = Pause</span>
+                <span className="border border-emerald-400/30 px-3 py-2">R = Restart</span>
+              </div>
+            </section>
+
+            <section className="border border-emerald-400/30 bg-[#0f1c17] px-6 py-6">
+              <h2 className="text-sm uppercase tracking-[0.3em] text-emerald-200/80">
+                Status
+              </h2>
+              <div className="mt-4 space-y-3 text-sm text-emerald-100/80">
+                <div className="flex items-center justify-between">
+                  <span>System</span>
+                  <span className="text-emerald-300">Online</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Mode</span>
+                  <span className="text-emerald-300">Survival</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Next Drop</span>
+                  <span className="text-emerald-300">00:18</span>
+                </div>
+              </div>
+            </section>
+          </aside>
+        </section>
       </main>
     </div>
   );
